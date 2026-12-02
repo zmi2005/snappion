@@ -1,1 +1,74 @@
 
+name: Inspect Snappion SQLite schema
+
+on:
+  push:
+    paths:
+      - ".github/workflows/inspect-sqlite.yml"
+      - "backend/snappion (1).db"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Inspect database
+        run: |
+          python - <<'PY'
+          import sqlite3
+          from pathlib import Path
+
+          db = Path("backend/snappion (1).db")
+          if not db.exists():
+              raise SystemExit("Database file not found")
+
+          con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+          output = []
+
+          tables = con.execute("""
+              SELECT name, sql FROM sqlite_master
+              WHERE type='table'
+              AND name NOT LIKE 'sqlite_%'
+              ORDER BY name
+          """).fetchall()
+
+          for name, sql in tables:
+              output.append(f"TABLE: {name}")
+              output.append(sql or "")
+
+              for col in con.execute(
+                  f'PRAGMA table_info("{name}")'
+              ):
+                  output.append(f"COLUMN: {col}")
+
+              for fk in con.execute(
+                  f'PRAGMA foreign_key_list("{name}")'
+              ):
+                  output.append(f"FOREIGN KEY: {fk}")
+
+              count = con.execute(
+                  f'SELECT COUNT(*) FROM "{name}"'
+              ).fetchone()[0]
+
+              output.append(f"ROW COUNT: {count}")
+              output.append("")
+
+          report = "\n".join(output)
+          Path("sqlite-schema-report.txt").write_text(
+              report, encoding="utf-8"
+          )
+          print(report)
+          con.close()
+          PY
+
+      - name: Save schema report
+        uses: actions/upload-artifact@v4
+        with:
+          name: snappion-sqlite-schema
+          path: sqlite-schema-report.txt
