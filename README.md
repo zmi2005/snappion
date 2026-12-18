@@ -1,54 +1,69 @@
+# اسنپیون
 
-# Snappion
+وب‌اپ هم‌مسیری دانشجویی: برنامهٔ هفتگی، گروه‌های مسیر، کیف پول، پرداخت سهم و پنل مدیریت.
 
-Snappion is a ride-sharing platform that connects people
-traveling along similar routes to share rides, reduce costs,
-and improve commuting efficiency.
+فرانت و بک‌اند به هم وصل‌اند. بک‌اند داده را در PostgreSQL نگه می‌دارد. فایل SQLite داخل ریپو (`backend/snappion (1).db`) فقط تصویر اولیهٔ داده است و سرور به آن وصل نمی‌شود. جدول‌ها و دادهٔ نمونه از روی همان فایل طراحی شده و هنگام بالا آمدن API داخل Postgres ساخته می‌شوند.
 
-## Project Goals
+## ساختار
 
-- Match passengers with similar routes.
-- Plan recurring trips in advance.
-- Reduce commuting costs.
-- Provide a reliable and user-friendly experience.
+- `frontend/app/` صفحهٔ وب که API را صدا می‌زند
+- `backend/` API با NestJS
+- `backend/db/schema.sql` ساخت جدول‌ها و دادهٔ نمونه
+- `docker-compose.yml` پایگاه PostgreSQL محلی
 
-## Project Structure
+## چه چیزی پیاده شده
 
-- `frontend/`: Web application and prototype.
-- `backend/`: Backend API built with NestJS and TypeScript.
-- `docs/`: Project documentation.
+- ثبت‌نام و ورود با رمز، و محدودیت دسترسی (هر کاربر فقط سفر و کیف پول خودش)
+- داشبورد، برنامهٔ هفتگی، ثبت سفر، درخواست پیوستن به گروه
+- پرداخت سهم از موجودی کیف پول
+- گزارش تخلف
+- پنل مدیر: مسدود و فعال‌کردن کاربر، تأیید یا رد عضویت، وضعیت گروه، رسیدگی به گزارش
+- مدیر ارشد می‌تواند نقش کاربر را عوض کند
 
-## Backend Requirements
+پرداخت درگاه اسنپ، نقشه و موقعیت زنده در این نسخه نیست.
 
-- Node.js 20+
-- npm
+## اجرا
 
-## Run Backend
+به Node.js 20 یا جدیدتر و Docker نیاز است.
 
 ```bash
+docker compose up -d
 cd backend
+cp .env.example .env
 npm install
 npm run start:dev
 ```
 
-## Health Check
+در ترمینال دیگر:
 
-After starting the backend, open:
+```bash
+cd frontend/app
+npx --yes serve -l 5173
+```
 
-http://localhost:3000/api/health
+سپس در مرورگر `http://localhost:5173` را باز کنید.
 
-## Project Status
+اگر Docker ندارید، یک Postgres بسازید و در `backend/.env` مقدار `DATABASE_URL` را بگذارید. نمونه:
 
-Phase 0 - Initial project structure and backend foundation.
+```text
+postgres://snappion:snappion@localhost:5432/snappion
+```
 
-## Future Technologies
+سلامت سرور: `http://localhost:3000/api/health`  
+اتصال پایگاه: `http://localhost:3000/api/ready` باید `{ "status": "ok", "database": "postgres" }` برگرداند.
 
-- PostgreSQL
-- PostGIS
-- Prisma
-- JWT Authentication
-- WebSocket
+## حساب‌های نمونه
 
-## License
+رمز همه `snappion123` است.
 
-UNLICENSED - All rights reserved.
+| ایمیل | نقش |
+| --- | --- |
+| maryam@example.test | مسافر |
+| admin@example.test | مدیر |
+| root@example.test | مدیر ارشد |
+
+## اتصال فرانت به بک‌اند
+
+فرانت با `fetch` به `http://localhost:3000/api` حرف می‌زند و توکن ورود را در هدر `Authorization` می‌فرستد. آدرس API در `frontend/app/app.js` با کلید `snappion_api` قابل عوض کردن است.
+
+جریان داده: صفحه → API نست → PostgreSQL. اسکیما در شروع سرور از `backend/db/schema.sql` اعمال می‌شود و اگر رمز حساب‌های نمونه خالی باشد، همان رمز آزمایشی گذاشته می‌شود.
