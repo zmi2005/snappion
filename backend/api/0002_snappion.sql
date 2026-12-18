@@ -1,0 +1,4 @@
+-- Schema mirrored from the SQLite file in this repo.
+-- See workspace migration 0002_snappion.sql for the full seed.
+-- Tables: profiles, wallets, wallet_transactions, trips, ride_groups,
+-- group_members, join_requests, reports, admin_audit_logs, weekly_plans, payments.
