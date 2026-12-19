@@ -26,6 +26,16 @@ export class SnappionController {
     return this.snappion.createTrip(req.user, body || {});
   }
 
+  @Post('trips/:id/cancel')
+  cancelTrip(@Req() req: { user: ProfileRow }, @Param('id') id: string) {
+    return this.snappion.cancelTrip(req.user, Number(id));
+  }
+
+  @Post('wallet/topup')
+  topUp(@Req() req: { user: ProfileRow }, @Body() body: { amount?: number }) {
+    return this.snappion.topUp(req.user, Number(body?.amount));
+  }
+
   @Post('groups/:id/join')
   join(@Req() req: { user: ProfileRow }, @Param('id') id: string) {
     return this.snappion.requestJoin(req.user, Number(id));

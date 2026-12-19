@@ -29,7 +29,8 @@ export class SnappionService {
       `select g.id, g.title, g.origin_area, g.destination_area, g.departure_at, g.meetup,
               g.capacity, g.status, g.fare_total,
               (select count(*)::int from group_members gm where gm.group_id = g.id) as members,
-              exists(select 1 from group_members gm where gm.group_id = g.id and gm.profile_id = $1) as joined
+              exists(select 1 from group_members gm where gm.group_id = g.id and gm.profile_id = $1) as joined,
+              exists(select 1 from join_requests jr where jr.group_id = g.id and jr.profile_id = $1 and jr.status = 'PENDING') as pending
        from ride_groups g
        order by g.departure_at`,
       [me.id],
@@ -86,6 +87,39 @@ export class SnappionService {
       [me.id, origin, destination, departureAt],
     );
     return { ok: true };
+  }
+
+  async cancelTrip(me: ProfileRow, tripId: number) {
+    if (!Number.isInteger(tripId)) throw new BadRequestException('سفر نامعتبر است.');
+    const updated = await this.db.query(
+      `update trips set status = 'CANCELLED'
+       where id = $1 and profile_id = $2 and status in ('OPEN','MATCHED')
+       returning id`,
+      [tripId, me.id],
+    );
+    if (!updated[0]) throw new BadRequestException('این سفر قابل لغو نیست.');
+    return { ok: true };
+  }
+
+  async topUp(me: ProfileRow, amount: number) {
+    if (!Number.isInteger(amount) || amount < 10000 || amount > 5000000) {
+      throw new BadRequestException('مبلغ شارژ باید بین ۱۰٬۰۰۰ و ۵٬۰۰۰٬۰۰۰ ریال باشد.');
+    }
+    return this.db.transaction(async (client) => {
+      const updated = await client.query(
+        `update wallets set balance = balance + $1, updated_at = now()
+         where profile_id = $2 returning id, balance`,
+        [amount, me.id],
+      );
+      const wallet = updated.rows[0] as { id: number; balance: number } | undefined;
+      if (!wallet) throw new BadRequestException('کیف پول پیدا نشد.');
+      await client.query(
+        `insert into wallet_transactions (wallet_id, amount, transaction_type, description)
+         values ($1, $2, 'CREDIT', 'شارژ کیف پول')`,
+        [wallet.id, amount],
+      );
+      return { ok: true, balance: Number(wallet.balance) };
+    });
   }
 
   async requestJoin(me: ProfileRow, groupId: number) {
