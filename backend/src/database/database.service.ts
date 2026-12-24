@@ -6,6 +6,17 @@ import { hashPassword } from '../auth/password';
 
 export const DEMO_PASSWORD = 'snappion123';
 
+/** Seed accounts only. A null hash on any other profile is left untouched. */
+export const DEMO_EMAILS = [
+  'maryam@example.test',
+  'ali@example.test',
+  'sara@example.test',
+  'reza@example.test',
+  'negar@example.test',
+  'admin@example.test',
+  'root@example.test',
+];
+
 export type ProfileRow = {
   id: number;
   full_name: string;
@@ -67,7 +78,11 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
 
   private async ensureDemoPasswords() {
     const hash = hashPassword(DEMO_PASSWORD);
-    await this.query('update profiles set password_hash = $1 where password_hash is null', [hash]);
+    await this.query(
+      `update profiles set password_hash = $1
+       where password_hash is null and email = any($2::text[])`,
+      [hash, DEMO_EMAILS],
+    );
   }
 
   private async ensureWallets() {

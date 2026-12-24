@@ -214,3 +214,25 @@ select setval(pg_get_serial_sequence('reports','id'), greatest((select max(id) f
 select setval(pg_get_serial_sequence('admin_audit_logs','id'), greatest((select max(id) from admin_audit_logs), 1));
 select setval(pg_get_serial_sequence('weekly_plans','id'), greatest((select coalesce(max(id), 1) from weekly_plans), 1));
 select setval(pg_get_serial_sequence('payments','id'), greatest((select coalesce(max(id), 1) from payments), 1));
+
+-- Phase 1 payment integrity. Existing rows are not updated or deleted.
+-- If duplicate paid shares already exist, the index is skipped so startup
+-- still succeeds; the API also rejects a second payment in a transaction.
+do $$
+begin
+  if not exists (
+    select 1 from pg_indexes where indexname = 'payments_one_paid_per_group'
+  ) then
+    if not exists (
+      select 1
+      from payments
+      where status = 'PAID' and group_id is not null
+      group by profile_id, group_id
+      having count(*) > 1
+    ) then
+      create unique index payments_one_paid_per_group
+        on payments (profile_id, group_id)
+        where status = 'PAID' and group_id is not null;
+    end if;
+  end if;
+end $$;

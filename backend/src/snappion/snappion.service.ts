@@ -3,9 +3,17 @@ import { publicProfile } from '../auth/auth.service';
 import { shareOf } from '../common/money';
 import { DatabaseService, ProfileRow } from '../database/database.service';
 
+function isUniqueViolation(error: unknown) {
+  return typeof error === 'object' && error !== null && (error as { code?: string }).code === '23505';
+}
+
 @Injectable()
 export class SnappionService {
   constructor(private readonly db: DatabaseService) {}
+
+  private assertNotSuspended(me: ProfileRow, message: string) {
+    if (me.status === 'SUSPENDED') throw new BadRequestException(message);
+  }
 
   async home(me: ProfileRow) {
     const wallet = await this.db.one<{ balance: number; currency: string }>(
@@ -72,9 +80,7 @@ export class SnappionService {
   }
 
   async createTrip(me: ProfileRow, input: { origin?: string; destination?: string; departureAt?: string }) {
-    if (me.status === 'SUSPENDED') {
-      throw new BadRequestException('حساب شما مسدود است و نمی‌توانید سفر ثبت کنید.');
-    }
+    this.assertNotSuspended(me, 'حساب شما مسدود است و نمی‌توانید سفر ثبت کنید.');
     const origin = String(input.origin || '').trim().slice(0, 120);
     const destination = String(input.destination || '').trim().slice(0, 120);
     const departureAt = String(input.departureAt || '').trim().slice(0, 40);
@@ -105,11 +111,18 @@ export class SnappionService {
     if (!Number.isInteger(amount) || amount < 10000 || amount > 5000000) {
       throw new BadRequestException('مبلغ شارژ باید بین ۱۰٬۰۰۰ و ۵٬۰۰۰٬۰۰۰ ریال باشد.');
     }
+    this.assertNotSuspended(me, 'حساب مسدود است و نمی‌توانید کیف پول را شارژ کنید.');
     return this.db.transaction(async (client) => {
+      const locked = await client.query(
+        `select id, balance from wallets where profile_id = $1 for update`,
+        [me.id],
+      );
+      const current = locked.rows[0] as { id: number } | undefined;
+      if (!current) throw new BadRequestException('کیف پول پیدا نشد.');
       const updated = await client.query(
         `update wallets set balance = balance + $1, updated_at = now()
-         where profile_id = $2 returning id, balance`,
-        [amount, me.id],
+         where id = $2 returning id, balance`,
+        [amount, current.id],
       );
       const wallet = updated.rows[0] as { id: number; balance: number } | undefined;
       if (!wallet) throw new BadRequestException('کیف پول پیدا نشد.');
@@ -148,40 +161,61 @@ export class SnappionService {
 
   async payShare(me: ProfileRow, groupId: number) {
     if (!Number.isInteger(groupId)) throw new BadRequestException('گروه نامعتبر است.');
-    return this.db.transaction(async (client) => {
-      const groups = await client.query(
-        `select fare_total, capacity,
-                (select count(*)::int from group_members gm where gm.group_id = g.id) as members
-         from ride_groups g where g.id = $1`,
-        [groupId],
-      );
-      const group = groups.rows[0] as { fare_total: number; members: number } | undefined;
-      if (!group) throw new BadRequestException('سفر پیدا نشد.');
-      const share = shareOf(Number(group.fare_total), Number(group.members));
-      const dup = await client.query(
-        `select id from payments where profile_id = $1 and group_id = $2 and status = 'PAID' limit 1`,
-        [me.id, groupId],
-      );
-      if (dup.rows[0]) return { ok: true, share, already: true };
-      const updated = await client.query(
-        `update wallets set balance = balance - $1, updated_at = now()
-         where profile_id = $2 and balance >= $1
-         returning id, balance`,
-        [share, me.id],
-      );
-      const wallet = updated.rows[0] as { id: number } | undefined;
-      if (!wallet) throw new BadRequestException('موجودی کیف پول کافی نیست.');
-      await client.query(
-        `insert into wallet_transactions (wallet_id, amount, transaction_type, description)
-         values ($1, $2, 'DEBIT', 'پرداخت سهم سفر هم‌مسیر')`,
-        [wallet.id, -share],
-      );
-      await client.query(
-        `insert into payments (profile_id, group_id, amount, status) values ($1, $2, $3, 'PAID')`,
-        [me.id, groupId, share],
-      );
-      return { ok: true, share, already: false };
-    });
+    this.assertNotSuspended(me, 'حساب مسدود است و نمی‌توانید پرداخت کنید.');
+    try {
+      return await this.db.transaction(async (client) => {
+        const members = await client.query(
+          `select id from group_members where group_id = $1 and profile_id = $2 limit 1`,
+          [groupId, me.id],
+        );
+        if (!members.rows[0]) {
+          throw new BadRequestException('فقط عضو گروه می‌تواند سهم را پرداخت کند.');
+        }
+        const groups = await client.query(
+          `select fare_total,
+                  (select count(*)::int from group_members gm where gm.group_id = g.id) as members
+           from ride_groups g where g.id = $1 for update`,
+          [groupId],
+        );
+        const group = groups.rows[0] as { fare_total: number; members: number } | undefined;
+        if (!group) throw new BadRequestException('سفر پیدا نشد.');
+        const share = shareOf(Number(group.fare_total), Number(group.members));
+        const locked = await client.query(
+          `select id, balance from wallets where profile_id = $1 for update`,
+          [me.id],
+        );
+        const wallet = locked.rows[0] as { id: number; balance: number } | undefined;
+        if (!wallet) throw new BadRequestException('کیف پول پیدا نشد.');
+        const dup = await client.query(
+          `select id from payments where profile_id = $1 and group_id = $2 and status = 'PAID' limit 1`,
+          [me.id, groupId],
+        );
+        if (dup.rows[0]) return { ok: true, share, already: true };
+        if (Number(wallet.balance) < share) {
+          throw new BadRequestException('موجودی کیف پول کافی نیست.');
+        }
+        const updated = await client.query(
+          `update wallets set balance = balance - $1, updated_at = now()
+           where id = $2 and balance >= $1
+           returning id, balance`,
+          [share, wallet.id],
+        );
+        if (!updated.rows[0]) throw new BadRequestException('موجودی کیف پول کافی نیست.');
+        await client.query(
+          `insert into payments (profile_id, group_id, amount, status) values ($1, $2, $3, 'PAID')`,
+          [me.id, groupId, share],
+        );
+        await client.query(
+          `insert into wallet_transactions (wallet_id, amount, transaction_type, description)
+           values ($1, $2, 'DEBIT', 'پرداخت سهم سفر هم‌مسیر')`,
+          [wallet.id, -share],
+        );
+        return { ok: true, share, already: false, balance: Number(updated.rows[0].balance) };
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) return { ok: true, already: true };
+      throw error;
+    }
   }
 
   async updateProfile(me: ProfileRow, input: { fullName?: string; phone?: string }) {
