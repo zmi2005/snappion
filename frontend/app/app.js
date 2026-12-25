@@ -1,18 +1,11 @@
+/* Snappion static demo — no backend. All state is local mock data. */
 const root = document.querySelector("#root");
-const API = localStorage.getItem("snappion_api") || "http://localhost:3000/api";
-let token = localStorage.getItem("snappion_token") || "";
-let home = null;
-let admin = null;
+const STORAGE_KEY = "snappion_demo_v1";
+
 let view = "home";
 let toast = "";
 let busy = false;
-let mode = "login";
-
-const ACCOUNTS = [
-  ["maryam@example.test", "مسافر"],
-  ["admin@example.test", "مدیر"],
-  ["root@example.test", "مدیر ارشد"],
-];
+let currentUserId = 1;
 
 function money(n) {
   return new Intl.NumberFormat("fa-IR").format(Number(n) || 0);
@@ -20,44 +13,241 @@ function money(n) {
 
 function escapeHtml(value) {
   return String(value ?? "")
-    .replace(/&/g, "\u0026amp;")
-    .replace(/</g, "\u0026lt;")
-    .replace(/>/g, "\u0026gt;")
-    .replace(/"/g, "\u0026quot;");
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
-function messageOf(data) {
-  if (!data) return "خطا در ارتباط با سرور";
-  if (Array.isArray(data.message)) return data.message.join(" ");
-  return data.message || "خطا در ارتباط با سرور";
+function field(label, id, value, type = "text") {
+  return `<label>${label}<input id="${id}" type="${type}" value="${escapeHtml(value)}" /></label>`;
 }
 
-async function api(path, options = {}) {
-  const response = await fetch(API + path, {
-    method: options.method || "GET",
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: options.body ? JSON.stringify(options.body) : undefined,
+function value(id) {
+  return document.getElementById(id)?.value || "";
+}
+
+function nextId(list) {
+  return list.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0) + 1;
+}
+
+function seedStore() {
+  return {
+    users: [
+      { id: 1, full_name: "مریم احمدی", email: "maryam@example.test", phone: "09120000001", role: "USER", status: "ACTIVE", credit_score: 95, balance: 850000 },
+      { id: 2, full_name: "علی رضایی", email: "ali@example.test", phone: "09120000002", role: "USER", status: "ACTIVE", credit_score: 88, balance: 420000 },
+      { id: 3, full_name: "سارا محمدی", email: "sara@example.test", phone: "09120000003", role: "USER", status: "ACTIVE", credit_score: 98, balance: 1200000 },
+      { id: 4, full_name: "رضا کریمی", email: "reza@example.test", phone: "09120000004", role: "USER", status: "ACTIVE", credit_score: 82, balance: 300000 },
+      { id: 5, full_name: "نگار حسینی", email: "negar@example.test", phone: "09120000005", role: "USER", status: "ACTIVE", credit_score: 91, balance: 650000 },
+      { id: 6, full_name: "مدیر سامانه", email: "admin@example.test", phone: "09120000090", role: "ADMIN", status: "ACTIVE", credit_score: 100, balance: 500000 },
+      { id: 7, full_name: "مدیر ارشد", email: "root@example.test", phone: "09120000099", role: "SUPER_ADMIN", status: "ACTIVE", credit_score: 100, balance: 500000 },
+    ],
+    plans: [
+      { id: 1, profile_id: 1, weekday: "شنبه", depart_time: "07:30", origin: "میدان ونک", destination: "دانشگاه تهران", ready: true },
+      { id: 2, profile_id: 1, weekday: "یکشنبه", depart_time: "07:30", origin: "میدان ونک", destination: "دانشگاه تهران", ready: false },
+      { id: 3, profile_id: 1, weekday: "دوشنبه", depart_time: "07:30", origin: "میدان ونک", destination: "دانشگاه تهران", ready: true },
+      { id: 4, profile_id: 1, weekday: "سه‌شنبه", depart_time: "07:30", origin: "میدان ونک", destination: "دانشگاه تهران", ready: false },
+      { id: 5, profile_id: 1, weekday: "چهارشنبه", depart_time: "07:30", origin: "میدان ونک", destination: "دانشگاه تهران", ready: true },
+    ],
+    trips: [
+      { id: 1, profile_id: 1, origin: "میدان ونک", destination: "دانشگاه تهران", departure_at: "2026-12-26 07:30", status: "OPEN", notes: "سفر روزانه" },
+      { id: 2, profile_id: 2, origin: "میدان ولیعصر", destination: "دانشگاه تهران", departure_at: "2026-12-26 07:40", status: "OPEN", notes: "" },
+      { id: 3, profile_id: 3, origin: "صادقیه", destination: "دانشگاه شریف", departure_at: "2026-12-26 08:00", status: "OPEN", notes: "" },
+      { id: 4, profile_id: 4, origin: "میدان ونک", destination: "دانشگاه تهران", departure_at: "2026-12-26 07:35", status: "MATCHED", notes: "" },
+      { id: 5, profile_id: 1, origin: "دانشگاه تهران", destination: "میدان ونک", departure_at: "2026-12-26 16:00", status: "OPEN", notes: "مسیر برگشت" },
+    ],
+    groups: [
+      { id: 1, title: "گروه ونک به دانشگاه تهران", origin_area: "میدان ونک", destination_area: "دانشگاه تهران", departure_at: "2026-12-26 07:30", meetup: "ورودی شمالی مترو ونک", capacity: 4, status: "FORMING", fare_total: 150000 },
+      { id: 2, title: "گروه صادقیه به شریف", origin_area: "صادقیه", destination_area: "دانشگاه شریف", departure_at: "2026-12-26 08:00", meetup: "خروجی غربی مترو صادقیه", capacity: 4, status: "FORMING", fare_total: 180000 },
+      { id: 3, title: "گروه ونک - مسیر برگشت", origin_area: "دانشگاه تهران", destination_area: "میدان ونک", departure_at: "2026-12-26 16:00", meetup: "درب شمالی پردیس مرکزی", capacity: 4, status: "CONFIRMED", fare_total: 150000 },
+    ],
+    members: [
+      { id: 1, group_id: 1, profile_id: 1, full_name: "مریم احمدی" },
+      { id: 2, group_id: 1, profile_id: 4, full_name: "رضا کریمی" },
+      { id: 3, group_id: 2, profile_id: 3, full_name: "سارا محمدی" },
+      { id: 4, group_id: 3, profile_id: 1, full_name: "مریم احمدی" },
+    ],
+    joinRequests: [
+      { id: 1, group_id: 1, profile_id: 2, full_name: "علی رضایی", title: "گروه ونک به دانشگاه تهران", status: "PENDING" },
+      { id: 2, group_id: 2, profile_id: 5, full_name: "نگار حسینی", title: "گروه صادقیه به شریف", status: "PENDING" },
+      { id: 3, group_id: 1, profile_id: 4, full_name: "رضا کریمی", title: "گروه ونک به دانشگاه تهران", status: "ACCEPTED" },
+    ],
+    payments: [
+      { id: 1, profile_id: 1, group_id: 3, amount: 50000, status: "PAID" },
+    ],
+    txs: [
+      { id: 1, profile_id: 1, amount: 200000, transaction_type: "CREDIT", description: "شارژ آزمایشی کیف پول", created_at: "2026-12-20 10:00" },
+      { id: 2, profile_id: 1, amount: -50000, transaction_type: "DEBIT", description: "پرداخت سهم سفر هم‌مسیر", created_at: "2026-12-22 09:15" },
+      { id: 3, profile_id: 1, amount: -30000, transaction_type: "PENALTY", description: "جریمه لغو دیرهنگام", created_at: "2026-12-18 18:40" },
+      { id: 4, profile_id: 2, amount: -30000, transaction_type: "PENALTY", description: "جریمه آزمایشی", created_at: "2026-12-19 12:00" },
+    ],
+    reports: [
+      { id: 1, reporter: "مریم احمدی", reported: "علی رضایی", reason: "تأخیر در حضور", details: "گزارش نمونه برای پنل مدیریت", status: "OPEN" },
+      { id: 2, reporter: "سارا محمدی", reported: "رضا کریمی", reason: "عدم رعایت نقطه تجمع", details: "", status: "UNDER_REVIEW" },
+    ],
+    notifications: [
+      { id: 1, profile_id: 1, title: "درخواست عضویت", body: "علی رضایی درخواست پیوستن به گروه ونک دارد." },
+      { id: 2, profile_id: 1, title: "پرداخت موفق", body: "سهم سفر مسیر برگشت ثبت شد." },
+    ],
+  };
+}
+
+function loadStore() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.users) && parsed.users.length) return parsed;
+    }
+  } catch (_) {}
+  return seedStore();
+}
+
+function saveStore() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+}
+
+let store = loadStore();
+try {
+  const savedUser = Number(localStorage.getItem("snappion_demo_user") || "1");
+  if (store.users.some((u) => u.id === savedUser)) currentUserId = savedUser;
+} catch (_) {
+  currentUserId = 1;
+}
+
+function meUser() {
+  return store.users.find((u) => u.id === currentUserId) || store.users[0];
+}
+
+function isStaff(user) {
+  return user.role === "ADMIN" || user.role === "SUPER_ADMIN";
+}
+
+function buildHome() {
+  const me = meUser();
+  const myPlans = store.plans.filter((p) => p.profile_id === me.id);
+  const plans =
+    myPlans.length > 0
+      ? myPlans
+      : [
+          { id: nextId(store.plans), profile_id: me.id, weekday: "شنبه", depart_time: "07:30", origin: "خانه", destination: "دانشگاه", ready: true },
+          { id: nextId(store.plans) + 1, profile_id: me.id, weekday: "دوشنبه", depart_time: "07:30", origin: "خانه", destination: "دانشگاه", ready: false },
+          { id: nextId(store.plans) + 2, profile_id: me.id, weekday: "چهارشنبه", depart_time: "07:30", origin: "خانه", destination: "دانشگاه", ready: true },
+        ];
+  if (myPlans.length === 0) {
+    store.plans.push(...plans);
+    saveStore();
+  }
+  const myTrips = store.trips.filter((t) => t.profile_id === me.id);
+  const groups = store.groups.map((g) => {
+    const members = store.members.filter((m) => m.group_id === g.id);
+    const joined = members.some((m) => m.profile_id === me.id);
+    const pending = store.joinRequests.some(
+      (r) => r.group_id === g.id && r.profile_id === me.id && r.status === "PENDING",
+    );
+    return { ...g, members: members.length, joined, pending };
   });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(messageOf(data));
-  return data;
+  const members = store.members.map((m) => ({ group_id: m.group_id, full_name: m.full_name }));
+  const paid = store.payments
+    .filter((p) => p.profile_id === me.id && p.status === "PAID")
+    .map((p) => ({ group_id: p.group_id, amount: p.amount }));
+  const txs = store.txs
+    .filter((t) => t.profile_id === me.id)
+    .slice()
+    .sort((a, b) => b.id - a.id)
+    .slice(0, 8)
+    .map((t) => ({
+      id: t.id,
+      amount: t.amount,
+      transaction_type: t.transaction_type,
+      description: t.description,
+      created_at: t.created_at,
+    }));
+  return {
+    me: {
+      id: me.id,
+      fullName: me.full_name,
+      email: me.email,
+      phone: me.phone,
+      role: me.role,
+      status: me.status,
+      creditScore: me.credit_score,
+    },
+    wallet: { balance: me.balance, currency: "IRR" },
+    txs,
+    plans: store.plans.filter((p) => p.profile_id === me.id),
+    groups,
+    members,
+    myTrips,
+    paid,
+    notifications: store.notifications.filter((n) => n.profile_id === me.id).slice(-5),
+  };
+}
+
+function buildAdmin() {
+  return {
+    users: store.users.map((u) => ({
+      id: u.id,
+      full_name: u.full_name,
+      email: u.email,
+      phone: u.phone,
+      role: u.role,
+      status: u.status,
+      credit_score: u.credit_score,
+      balance: u.balance,
+    })),
+    trips: store.trips
+      .map((t) => {
+        const owner = store.users.find((u) => u.id === t.profile_id);
+        return {
+          id: t.id,
+          full_name: owner ? owner.full_name : "—",
+          origin: t.origin,
+          destination: t.destination,
+          departure_at: t.departure_at,
+          status: t.status,
+        };
+      })
+      .slice()
+      .sort((a, b) => b.id - a.id),
+    groups: store.groups.map((g) => ({
+      id: g.id,
+      title: g.title,
+      status: g.status,
+      origin_area: g.origin_area,
+      destination_area: g.destination_area,
+      capacity: g.capacity,
+      members: store.members.filter((m) => m.group_id === g.id).length,
+    })),
+    requests: store.joinRequests
+      .slice()
+      .sort((a, b) => b.id - a.id)
+      .map((r) => ({
+        id: r.id,
+        status: r.status,
+        full_name: r.full_name,
+        title: r.title,
+        group_id: r.group_id,
+        profile_id: r.profile_id,
+      })),
+    reports: store.reports.slice().sort((a, b) => b.id - a.id),
+  };
+}
+
+let home = null;
+let admin = null;
+
+function refresh() {
+  home = buildHome();
+  if (isStaff(meUser())) admin = buildAdmin();
+  else {
+    admin = null;
+    if (view === "admin") view = "home";
+  }
 }
 
 function showToast(text) {
   toast = text;
-}
-
-async function refresh() {
-  home = await api("/home");
-  if (home.me.role === "ADMIN" || home.me.role === "SUPER_ADMIN") {
-    admin = await api("/admin/overview");
-  } else {
-    admin = null;
-    if (view === "admin") view = "home";
-  }
 }
 
 async function run(task, ok) {
@@ -65,7 +255,7 @@ async function run(task, ok) {
   busy = true;
   try {
     await task();
-    if (token) await refresh();
+    refresh();
     toast = ok;
   } catch (error) {
     toast = error instanceof Error ? error.message : "خطا";
@@ -82,51 +272,47 @@ async function run(task, ok) {
   }
 }
 
-function logout() {
-  token = "";
-  home = null;
-  admin = null;
-  localStorage.removeItem("snappion_token");
+function switchUser(userId) {
+  const user = store.users.find((u) => u.id === Number(userId));
+  if (!user) return;
+  currentUserId = user.id;
+  localStorage.setItem("snappion_demo_user", String(user.id));
+  view = "home";
+  refresh();
+  toast = `حالت دمو: ${user.full_name}`;
   render();
+  const text = toast;
+  setTimeout(() => {
+    if (toast === text) {
+      toast = "";
+      render();
+    }
+  }, 2000);
 }
 
-function field(label, id, value, type = "text") {
-  return `<label>${label}<input id="${id}" type="${type}" value="${escapeHtml(value)}" /></label>`;
-}
-
-function value(id) {
-  return document.getElementById(id)?.value || "";
-}
-
-function loginView() {
-  return `
-    <main class="login">
-      <form class="card" id="auth-form">
-        <div class="brand">
-          <div class="mark">س</div>
-          <div><b>اسنپیون</b><div class="muted">هم‌مسیر، هوشمندانه‌تر</div></div>
-        </div>
-        <p class="kicker" style="margin-top:18px">${mode === "login" ? "ورود به حساب" : "ساخت حساب جدید"}</p>
-        <h2 style="font-size:28px;margin-top:4px">${mode === "login" ? "خوش آمدید" : "ثبت‌نام"}</h2>
-        <div class="grid" style="margin-top:16px">
-          ${mode === "register" ? field("نام", "fullName", "") : ""}
-          ${field("ایمیل", "email", "maryam@example.test", "email")}
-          ${field("رمز", "password", "snappion123", "password")}
-          ${mode === "register" ? field("موبایل", "phone", "") : ""}
-        </div>
-        <button class="btn" style="width:100%;margin-top:14px" ${busy ? "disabled" : ""}>${mode === "login" ? "ورود" : "ساخت حساب"}</button>
-        <button type="button" id="switch-mode" class="ghost" style="width:100%;margin-top:8px">${mode === "login" ? "حساب ندارم" : "قبلاً ثبت‌نام کرده‌ام"}</button>
-        <div class="chips">
-          ${ACCOUNTS.map(([email, role]) => `<button type="button" data-email="${email}">${role}</button>`).join("")}
-        </div>
-        <p class="muted" style="margin-top:10px;font-size:13px">رمز حساب‌های نمونه: snappion123</p>
-      </form>
-    </main>`;
+function resetDemo() {
+  localStorage.removeItem(STORAGE_KEY);
+  store = seedStore();
+  currentUserId = 1;
+  localStorage.setItem("snappion_demo_user", "1");
+  view = "home";
+  refresh();
+  toast = "دادهٔ دمو بازنشانی شد.";
+  render();
 }
 
 function homeView() {
   const trip = home.myTrips.find((item) => item.status !== "CANCELLED") || home.myTrips[0];
   return `
+    <div class="card" style="margin-bottom:16px;background:linear-gradient(135deg,#e8f4fc,#f5f9fc);border-color:#c5dff0">
+      <div class="row">
+        <div>
+          <p class="kicker">نسخه نمایشی بدون سرور</p>
+          <p class="muted" style="margin-top:4px">همهٔ دکمه‌ها روی دادهٔ محلی کار می‌کنند. برای استاد: نقش را از منوی بالا عوض کنید.</p>
+        </div>
+        <button type="button" class="btn line" id="reset-demo" ${busy ? "disabled" : ""}>بازنشانی دمو</button>
+      </div>
+    </div>
     <section class="grid two">
       <div class="wallet">
         <div>کیف پول</div>
@@ -140,6 +326,16 @@ function homeView() {
         <div class="route"><div class="pin">${trip ? escapeHtml(trip.origin) : "مبدأ"}</div></div>
       </article>
     </section>
+    ${
+      home.notifications && home.notifications.length
+        ? `<div style="margin:20px 0 8px"><p class="kicker">اعلان‌ها</p>
+           <div class="grid">${home.notifications
+             .map(
+               (n) => `<article class="card"><b>${escapeHtml(n.title)}</b><p class="muted" style="margin-top:6px">${escapeHtml(n.body)}</p></article>`,
+             )
+             .join("")}</div></div>`
+        : ""
+    }
     <div style="margin:26px 0 12px">
       <p class="kicker">برنامه هفتگی</p>
       <h2 style="font-size:26px;margin-top:4px">آمادگی هر روز</h2>
@@ -178,7 +374,7 @@ function homeView() {
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin-top:12px">
         ${field("مبدأ", "origin", "میدان ولیعصر")}
         ${field("مقصد", "destination", "دانشگاه تهران")}
-        ${field("زمان", "departureAt", "2026-12-04 07:00")}
+        ${field("زمان", "departureAt", "2026-12-27 07:00")}
       </div>
       <button class="btn" style="margin-top:12px" ${busy ? "disabled" : ""}>ثبت سفر</button>
     </form>`;
@@ -231,7 +427,12 @@ function paymentView() {
         }
         <h3 style="margin-top:22px">شارژ کیف پول</h3>
         <div class="chips">
-          ${[100000, 200000, 500000].map((amount) => `<button type="button" class="btn line" data-topup="${amount}" ${busy ? "disabled" : ""}>${money(amount)}</button>`).join("")}
+          ${[100000, 200000, 500000]
+            .map(
+              (amount) =>
+                `<button type="button" class="btn line" data-topup="${amount}" ${busy ? "disabled" : ""}>${money(amount)}</button>`,
+            )
+            .join("")}
         </div>
       </article>
       <article class="card" style="background:#0f1e33;color:white">
@@ -275,7 +476,7 @@ function profileView() {
 }
 
 function adminView() {
-  if (!admin) return `<article class="card">دسترسی مدیر ندارید.</article>`;
+  if (!admin) return `<article class="card">دسترسی مدیر ندارید. از منوی نقش، «مدیر» یا «مدیر ارشد» را انتخاب کنید.</article>`;
   const superAdmin = home.me.role === "SUPER_ADMIN";
   return `
     <p class="kicker">پنل مدیریت</p>
@@ -307,14 +508,18 @@ function adminView() {
       <section class="grid two">
         <article class="card">
           <h3>درخواست عضویت</h3>
-          ${admin.requests
-            .map(
-              (item) => `<div class="row" style="padding:10px 0;border-bottom:1px solid var(--line)">
+          ${
+            admin.requests.length
+              ? admin.requests
+                  .map(
+                    (item) => `<div class="row" style="padding:10px 0;border-bottom:1px solid var(--line)">
             <div><b>${escapeHtml(item.full_name)}</b><div class="muted">${escapeHtml(item.title)} · ${escapeHtml(item.status)}</div></div>
             ${item.status === "PENDING" ? `<span class="actions"><button class="mini" data-decision="${item.id}" data-value="ACCEPTED">تأیید</button><button class="mini" data-decision="${item.id}" data-value="REJECTED">رد</button></span>` : ""}
           </div>`,
-            )
-            .join("")}
+                  )
+                  .join("")
+              : `<p class="muted">درخواستی نیست.</p>`
+          }
         </article>
         <article class="card">
           <h3>گروه‌ها و گزارش‌ها</h3>
@@ -336,11 +541,22 @@ function adminView() {
             .join("")}
         </article>
       </section>
+      <section class="card">
+        <h3>سفرهای سامانه</h3>
+        <div class="grid">
+          ${admin.trips
+            .map(
+              (t) =>
+                `<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line)"><div><b>${escapeHtml(t.full_name)}</b><div class="muted">${escapeHtml(t.origin)} ← ${escapeHtml(t.destination)} · ${escapeHtml(t.departure_at)}</div></div><span class="pill">${escapeHtml(t.status)}</span></div>`,
+            )
+            .join("")}
+        </div>
+      </section>
     </div>`;
 }
 
 function shell() {
-  const staff = home.me.role === "ADMIN" || home.me.role === "SUPER_ADMIN";
+  const staff = isStaff(meUser());
   const tabs = [
     ["home", "داشبورد"],
     ["matching", "هم‌مسیرها"],
@@ -358,6 +574,12 @@ function shell() {
           : view === "admin"
             ? adminView()
             : homeView();
+  const roleOptions = store.users
+    .map(
+      (u) =>
+        `<option value="${u.id}" ${u.id === currentUserId ? "selected" : ""}>${escapeHtml(u.full_name)} · ${escapeHtml(u.role)}</option>`,
+    )
+    .join("");
   return `
     <div class="shell">
       <aside class="side">
@@ -365,14 +587,20 @@ function shell() {
         <nav class="nav">
           ${tabs.map(([id, label]) => `<button class="${view === id ? "on" : ""}" data-view="${id}">${label}</button>`).join("")}
         </nav>
+        <div style="margin-top:auto;padding:16px 12px 8px">
+          <p class="muted" style="font-size:12px;margin-bottom:6px">نقش دمو</p>
+          <select id="role-switch" style="width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--surface);font:inherit">
+            ${roleOptions}
+          </select>
+        </div>
       </aside>
       <main class="main">
         <header class="top">
           <div>
-            <p class="kicker">فضای ${staff && view === "admin" ? "مدیر" : "مسافر"}</p>
+            <p class="kicker">فضای ${staff && view === "admin" ? "مدیر" : "مسافر"} · دمو</p>
             <h1>سلام ${escapeHtml(home.me.fullName.split(" ")[0])}</h1>
           </div>
-          <button class="ghost" id="logout">خروج</button>
+          <span class="pill">بدون سرور</span>
         </header>
         ${home.me.status === "SUSPENDED" ? `<p class="banner">حساب شما مسدود است. ثبت سفر و پیوستن تا رفع محدودیت ممکن نیست.</p>` : ""}
         ${page}
@@ -389,150 +617,268 @@ function shell() {
 }
 
 function render() {
-  root.innerHTML = token && home ? shell() : loginView();
+  if (!home) refresh();
+  root.innerHTML = shell();
   bind();
 }
 
 function bind() {
-  document.getElementById("switch-mode")?.addEventListener("click", () => {
-    mode = mode === "login" ? "register" : "login";
-    render();
+  document.getElementById("role-switch")?.addEventListener("change", (event) => {
+    switchUser(event.target.value);
   });
-  document.querySelectorAll("[data-email]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const email = document.getElementById("email");
-      const password = document.getElementById("password");
-      if (email) email.value = button.dataset.email;
-      if (password) password.value = "snappion123";
-    });
-  });
-  document.getElementById("auth-form")?.addEventListener("submit", (event) => {
-    event.preventDefault();
-    run(async () => {
-      const result = await api(mode === "login" ? "/auth/login" : "/auth/register", {
-        method: "POST",
-        body: {
-          email: value("email"),
-          password: value("password"),
-          fullName: value("fullName"),
-          phone: value("phone"),
-        },
-      });
-      token = result.token;
-      localStorage.setItem("snappion_token", token);
-    }, mode === "login" ? "وارد شدید." : "حساب ساخته شد.");
-  });
-  document.getElementById("logout")?.addEventListener("click", logout);
+  document.getElementById("reset-demo")?.addEventListener("click", () => resetDemo());
+
   document.querySelectorAll("[data-view]").forEach((button) => {
     button.addEventListener("click", () => {
       view = button.dataset.view;
       render();
     });
   });
+
   document.querySelectorAll("[data-plan]").forEach((button) => {
     button.addEventListener("click", () => {
-      run(
-        () => api(`/plans/${button.dataset.plan}/ready`, { method: "POST", body: { ready: button.dataset.ready === "1" } }),
-        "برنامه هفتگی به‌روز شد.",
-      );
+      run(() => {
+        const plan = store.plans.find((p) => p.id === Number(button.dataset.plan));
+        if (!plan || plan.profile_id !== currentUserId) throw new Error("برنامه پیدا نشد.");
+        plan.ready = button.dataset.ready === "1";
+        saveStore();
+      }, "برنامه هفتگی به‌روز شد.");
     });
   });
+
   document.getElementById("trip-form")?.addEventListener("submit", (event) => {
     event.preventDefault();
-    run(
-      () =>
-        api("/trips", {
-          method: "POST",
-          body: { origin: value("origin"), destination: value("destination"), departureAt: value("departureAt") },
-        }),
-      "سفر ثبت شد.",
-    );
+    run(() => {
+      const me = meUser();
+      if (me.status === "SUSPENDED") throw new Error("حساب شما مسدود است و نمی‌توانید سفر ثبت کنید.");
+      const origin = value("origin").trim();
+      const destination = value("destination").trim();
+      const departureAt = value("departureAt").trim();
+      if (!origin || !destination || !departureAt) throw new Error("مبدأ، مقصد و زمان لازم است.");
+      store.trips.push({
+        id: nextId(store.trips),
+        profile_id: me.id,
+        origin,
+        destination,
+        departure_at: departureAt,
+        status: "OPEN",
+        notes: "",
+      });
+      store.notifications.push({
+        id: nextId(store.notifications),
+        profile_id: me.id,
+        title: "سفر ثبت شد",
+        body: `${origin} ← ${destination}`,
+      });
+      saveStore();
+    }, "سفر ثبت شد.");
   });
+
   document.querySelectorAll("[data-cancel]").forEach((button) => {
     button.addEventListener("click", () => {
-      run(() => api(`/trips/${button.dataset.cancel}/cancel`, { method: "POST" }), "سفر لغو شد.");
+      run(() => {
+        const trip = store.trips.find((t) => t.id === Number(button.dataset.cancel) && t.profile_id === currentUserId);
+        if (!trip || (trip.status !== "OPEN" && trip.status !== "MATCHED")) throw new Error("این سفر قابل لغو نیست.");
+        trip.status = "CANCELLED";
+        const me = meUser();
+        me.credit_score = Math.max(0, me.credit_score - 5);
+        store.txs.unshift({
+          id: nextId(store.txs),
+          profile_id: me.id,
+          amount: -20000,
+          transaction_type: "PENALTY",
+          description: "جریمه لغو سفر",
+          created_at: new Date().toISOString().slice(0, 16).replace("T", " "),
+        });
+        me.balance = Math.max(0, me.balance - 20000);
+        saveStore();
+      }, "سفر لغو شد.");
     });
   });
+
   document.querySelectorAll("[data-join]").forEach((button) => {
     button.addEventListener("click", () => {
-      run(() => api(`/groups/${button.dataset.join}/join`, { method: "POST" }), "درخواست پیوستن ثبت شد.");
+      run(() => {
+        const me = meUser();
+        if (me.status === "SUSPENDED") throw new Error("حساب مسدود است.");
+        const groupId = Number(button.dataset.join);
+        const group = store.groups.find((g) => g.id === groupId);
+        if (!group) throw new Error("گروه پیدا نشد.");
+        if (store.members.some((m) => m.group_id === groupId && m.profile_id === me.id)) return;
+        if (store.joinRequests.some((r) => r.group_id === groupId && r.profile_id === me.id && r.status === "PENDING")) return;
+        store.joinRequests.push({
+          id: nextId(store.joinRequests),
+          group_id: groupId,
+          profile_id: me.id,
+          full_name: me.full_name,
+          title: group.title,
+          status: "PENDING",
+        });
+        saveStore();
+      }, "درخواست پیوستن ثبت شد.");
     });
   });
+
   document.querySelectorAll("[data-topup]").forEach((button) => {
     button.addEventListener("click", () => {
-      run(
-        () => api("/wallet/topup", { method: "POST", body: { amount: Number(button.dataset.topup) } }),
-        "کیف پول شارژ شد.",
-      );
+      run(() => {
+        const me = meUser();
+        if (me.status === "SUSPENDED") throw new Error("حساب مسدود است و نمی‌توانید کیف پول را شارژ کنید.");
+        const amount = Number(button.dataset.topup);
+        if (!Number.isInteger(amount) || amount < 10000) throw new Error("مبلغ نامعتبر است.");
+        me.balance += amount;
+        store.txs.unshift({
+          id: nextId(store.txs),
+          profile_id: me.id,
+          amount,
+          transaction_type: "CREDIT",
+          description: "شارژ کیف پول (دمو)",
+          created_at: new Date().toISOString().slice(0, 16).replace("T", " "),
+        });
+        saveStore();
+      }, "کیف پول شارژ شد.");
     });
   });
+
   const pay = document.getElementById("pay");
   pay?.addEventListener("click", () => {
     if (!pay.dataset.pay) return;
-    run(() => api(`/groups/${pay.dataset.pay}/pay`, { method: "POST" }), "سهم سفر پرداخت شد.");
+    run(() => {
+      const me = meUser();
+      if (me.status === "SUSPENDED") throw new Error("حساب مسدود است و نمی‌توانید پرداخت کنید.");
+      const groupId = Number(pay.dataset.pay);
+      if (!store.members.some((m) => m.group_id === groupId && m.profile_id === me.id)) {
+        throw new Error("فقط عضو گروه می‌تواند سهم را پرداخت کند.");
+      }
+      if (store.payments.some((p) => p.profile_id === me.id && p.group_id === groupId && p.status === "PAID")) {
+        return;
+      }
+      const group = store.groups.find((g) => g.id === groupId);
+      if (!group) throw new Error("سفر پیدا نشد.");
+      const members = store.members.filter((m) => m.group_id === groupId).length || 1;
+      const share = Math.ceil(group.fare_total / members);
+      if (me.balance < share) throw new Error("موجودی کیف پول کافی نیست.");
+      me.balance -= share;
+      store.payments.push({ id: nextId(store.payments), profile_id: me.id, group_id: groupId, amount: share, status: "PAID" });
+      store.txs.unshift({
+        id: nextId(store.txs),
+        profile_id: me.id,
+        amount: -share,
+        transaction_type: "DEBIT",
+        description: "پرداخت سهم سفر هم‌مسیر",
+        created_at: new Date().toISOString().slice(0, 16).replace("T", " "),
+      });
+      saveStore();
+    }, "سهم سفر پرداخت شد.");
   });
+
   document.getElementById("profile-form")?.addEventListener("submit", (event) => {
     event.preventDefault();
-    run(() => api("/profile", { method: "POST", body: { fullName: value("fullName"), phone: value("phone") } }), "پروفایل ذخیره شد.");
+    run(() => {
+      const fullName = value("fullName").trim().slice(0, 80);
+      const phone = value("phone").trim().slice(0, 20);
+      if (!fullName) throw new Error("نام را وارد کنید.");
+      const me = meUser();
+      me.full_name = fullName;
+      me.phone = phone || null;
+      store.members.forEach((m) => {
+        if (m.profile_id === me.id) m.full_name = fullName;
+      });
+      store.joinRequests.forEach((r) => {
+        if (r.profile_id === me.id) r.full_name = fullName;
+      });
+      saveStore();
+    }, "پروفایل ذخیره شد.");
   });
+
   document.getElementById("report-form")?.addEventListener("submit", (event) => {
     event.preventDefault();
-    run(
-      () =>
-        api("/reports", {
-          method: "POST",
-          body: { reportedName: value("reportedName"), reason: value("reason"), details: value("details") },
-        }),
-      "گزارش ثبت شد.",
-    );
+    run(() => {
+      const reason = value("reason").trim();
+      if (!reason) throw new Error("دلیل گزارش لازم است.");
+      store.reports.unshift({
+        id: nextId(store.reports),
+        reporter: meUser().full_name,
+        reported: value("reportedName").trim() || "—",
+        reason,
+        details: value("details").trim(),
+        status: "OPEN",
+      });
+      saveStore();
+    }, "گزارش ثبت شد.");
   });
+
   document.querySelectorAll("[data-status]").forEach((button) => {
     button.addEventListener("click", () => {
-      run(
-        () => api(`/admin/users/${button.dataset.status}/status`, { method: "POST", body: { status: button.dataset.next } }),
-        "وضعیت کاربر عوض شد.",
-      );
+      run(() => {
+        const user = store.users.find((u) => u.id === Number(button.dataset.status));
+        if (!user) throw new Error("کاربر پیدا نشد.");
+        if (user.id === currentUserId) throw new Error("نمی‌توانید حساب خودتان را مسدود کنید.");
+        user.status = button.dataset.next;
+        saveStore();
+      }, "وضعیت کاربر عوض شد.");
     });
   });
+
   document.querySelectorAll("[data-role]").forEach((button) => {
     button.addEventListener("click", () => {
-      run(
-        () => api(`/admin/users/${button.dataset.role}/role`, { method: "POST", body: { role: button.dataset.nextRole } }),
-        "نقش کاربر عوض شد.",
-      );
+      run(() => {
+        if (meUser().role !== "SUPER_ADMIN") throw new Error("فقط مدیر ارشد می‌تواند نقش را عوض کند.");
+        const user = store.users.find((u) => u.id === Number(button.dataset.role));
+        if (!user) throw new Error("کاربر پیدا نشد.");
+        user.role = button.dataset.nextRole;
+        saveStore();
+      }, "نقش کاربر عوض شد.");
     });
   });
+
   document.querySelectorAll("[data-decision]").forEach((button) => {
     button.addEventListener("click", () => {
-      run(
-        () => api(`/admin/requests/${button.dataset.decision}`, { method: "POST", body: { decision: button.dataset.value } }),
-        "درخواست بررسی شد.",
-      );
+      run(() => {
+        const req = store.joinRequests.find((r) => r.id === Number(button.dataset.decision));
+        if (!req || req.status !== "PENDING") throw new Error("درخواست باز نیست.");
+        const decision = button.dataset.value;
+        req.status = decision;
+        if (decision === "ACCEPTED") {
+          const group = store.groups.find((g) => g.id === req.group_id);
+          const count = store.members.filter((m) => m.group_id === req.group_id).length;
+          if (group && count >= group.capacity) throw new Error("ظرفیت گروه پر است.");
+          if (!store.members.some((m) => m.group_id === req.group_id && m.profile_id === req.profile_id)) {
+            store.members.push({
+              id: nextId(store.members),
+              group_id: req.group_id,
+              profile_id: req.profile_id,
+              full_name: req.full_name,
+            });
+          }
+        }
+        saveStore();
+      }, "درخواست بررسی شد.");
     });
   });
+
   document.querySelectorAll("[data-group]").forEach((button) => {
     button.addEventListener("click", () => {
-      run(
-        () => api(`/admin/groups/${button.dataset.group}/status`, { method: "POST", body: { status: button.dataset.groupStatus } }),
-        "وضعیت گروه عوض شد.",
-      );
+      run(() => {
+        const group = store.groups.find((g) => g.id === Number(button.dataset.group));
+        if (!group) throw new Error("گروه پیدا نشد.");
+        group.status = button.dataset.groupStatus;
+        saveStore();
+      }, "وضعیت گروه عوض شد.");
     });
   });
+
   document.querySelectorAll("[data-report]").forEach((button) => {
     button.addEventListener("click", () => {
-      run(() => api(`/admin/reports/${button.dataset.report}`, { method: "POST", body: { status: "RESOLVED" } }), "گزارش رسیدگی شد.");
+      run(() => {
+        const report = store.reports.find((r) => r.id === Number(button.dataset.report));
+        if (!report) throw new Error("گزارش پیدا نشد.");
+        report.status = "RESOLVED";
+        saveStore();
+      }, "گزارش رسیدگی شد.");
     });
   });
 }
 
-if (token) {
-  refresh()
-    .then(render)
-    .catch(() => {
-      token = "";
-      localStorage.removeItem("snappion_token");
-      render();
-    });
-} else {
-  render();
-}
+refresh();
+render();
