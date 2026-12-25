@@ -13,10 +13,10 @@ function money(n) {
 
 function escapeHtml(value) {
   return String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/&/g, "&")
+    .replace(/</g, "<")
+    .replace(/>/g, ">")
+    .replace(/"/g, """);
 }
 
 function field(label, id, value, type = "text") {
@@ -297,22 +297,13 @@ function resetDemo() {
   localStorage.setItem("snappion_demo_user", "1");
   view = "home";
   refresh();
-  toast = "دادهٔ دمو بازنشانی شد.";
+  toast = "داده بازنشانی شد.";
   render();
 }
 
 function homeView() {
   const trip = home.myTrips.find((item) => item.status !== "CANCELLED") || home.myTrips[0];
   return `
-    <div class="card" style="margin-bottom:16px;background:linear-gradient(135deg,#e8f4fc,#f5f9fc);border-color:#c5dff0">
-      <div class="row">
-        <div>
-          <p class="kicker">نسخه نمایشی بدون سرور</p>
-          <p class="muted" style="margin-top:4px">همهٔ دکمه‌ها روی دادهٔ محلی کار می‌کنند. برای استاد: نقش را از منوی بالا عوض کنید.</p>
-        </div>
-        <button type="button" class="btn line" id="reset-demo" ${busy ? "disabled" : ""}>بازنشانی دمو</button>
-      </div>
-    </div>
     <section class="grid two">
       <div class="wallet">
         <div>کیف پول</div>
@@ -588,7 +579,7 @@ function shell() {
           ${tabs.map(([id, label]) => `<button class="${view === id ? "on" : ""}" data-view="${id}">${label}</button>`).join("")}
         </nav>
         <div style="margin-top:auto;padding:16px 12px 8px">
-          <p class="muted" style="font-size:12px;margin-bottom:6px">نقش دمو</p>
+          <p class="muted" style="font-size:12px;margin-bottom:6px">نقش</p>
           <select id="role-switch" style="width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--surface);font:inherit">
             ${roleOptions}
           </select>
@@ -597,10 +588,10 @@ function shell() {
       <main class="main">
         <header class="top">
           <div>
-            <p class="kicker">فضای ${staff && view === "admin" ? "مدیر" : "مسافر"} · دمو</p>
+            <p class="kicker">فضای ${staff && view === "admin" ? "مدیر" : "مسافر"}</p>
             <h1>سلام ${escapeHtml(home.me.fullName.split(" ")[0])}</h1>
           </div>
-          <span class="pill">بدون سرور</span>
+          <span class="pill">${escapeHtml(home.me.role === "SUPER_ADMIN" ? "مدیر ارشد" : home.me.role === "ADMIN" ? "مدیر" : "مسافر")}</span>
         </header>
         ${home.me.status === "SUSPENDED" ? `<p class="banner">حساب شما مسدود است. ثبت سفر و پیوستن تا رفع محدودیت ممکن نیست.</p>` : ""}
         ${page}
@@ -626,7 +617,6 @@ function bind() {
   document.getElementById("role-switch")?.addEventListener("change", (event) => {
     switchUser(event.target.value);
   });
-  document.getElementById("reset-demo")?.addEventListener("click", () => resetDemo());
 
   document.querySelectorAll("[data-view]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -732,7 +722,7 @@ function bind() {
           profile_id: me.id,
           amount,
           transaction_type: "CREDIT",
-          description: "شارژ کیف پول (دمو)",
+          description: "شارژ کیف پول",
           created_at: new Date().toISOString().slice(0, 16).replace("T", " "),
         });
         saveStore();
