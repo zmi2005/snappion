@@ -1,6 +1,6 @@
-/* Snappion static demo — no backend. All state is local mock data. */
+/* Snappion static demo - no backend. All state is local mock data. */
 const root = document.querySelector("#root");
-const STORAGE_KEY = "snappion_demo_v1";
+const STORAGE_KEY = "snappion_demo_v2";
 
 let view = "home";
 let toast = "";
@@ -13,10 +13,10 @@ function money(n) {
 
 function escapeHtml(value) {
   return String(value ?? "")
-    .replace(/&/g, "&")
-    .replace(/</g, "<")
-    .replace(/>/g, ">")
-    .replace(/"/g, """);
+    .replace(/&/g, "&" + "amp;")
+    .replace(/</g, "&" + "lt;")
+    .replace(/>/g, "&" + "gt;")
+    .replace(/"/g, "&" + "quot;");
 }
 
 function field(label, id, value, type = "text") {
@@ -92,13 +92,26 @@ function seedStore() {
   };
 }
 
+function isValidStore(data) {
+  if (!data || typeof data !== "object") return false;
+  const keys = ["users", "plans", "trips", "groups", "members", "joinRequests", "payments", "txs", "reports", "notifications"];
+  for (const key of keys) {
+    if (!Array.isArray(data[key])) return false;
+  }
+  if (!data.users.length) return false;
+  return data.users.every((u) => u && typeof u.id === "number" && u.full_name);
+}
+
 function loadStore() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed && Array.isArray(parsed.users) && parsed.users.length) return parsed;
+      if (isValidStore(parsed)) return parsed;
     }
+  } catch (_) {}
+  try {
+    localStorage.removeItem(STORAGE_KEY);
   } catch (_) {}
   return seedStore();
 }
@@ -116,7 +129,17 @@ try {
 }
 
 function meUser() {
-  return store.users.find((u) => u.id === currentUserId) || store.users[0];
+  const list = Array.isArray(store.users) ? store.users : [];
+  return list.find((u) => u.id === currentUserId) || list[0] || {
+    id: 1,
+    full_name: "کاربر نمونه",
+    email: "maryam@example.test",
+    phone: "09120000001",
+    role: "USER",
+    status: "ACTIVE",
+    credit_score: 90,
+    balance: 500000,
+  };
 }
 
 function isStaff(user) {
@@ -125,33 +148,34 @@ function isStaff(user) {
 
 function buildHome() {
   const me = meUser();
-  const myPlans = store.plans.filter((p) => p.profile_id === me.id);
+  const myPlans = (store.plans || []).filter((p) => p.profile_id === me.id);
   const plans =
     myPlans.length > 0
       ? myPlans
       : [
-          { id: nextId(store.plans), profile_id: me.id, weekday: "شنبه", depart_time: "07:30", origin: "خانه", destination: "دانشگاه", ready: true },
-          { id: nextId(store.plans) + 1, profile_id: me.id, weekday: "دوشنبه", depart_time: "07:30", origin: "خانه", destination: "دانشگاه", ready: false },
-          { id: nextId(store.plans) + 2, profile_id: me.id, weekday: "چهارشنبه", depart_time: "07:30", origin: "خانه", destination: "دانشگاه", ready: true },
+          { id: nextId(store.plans || []), profile_id: me.id, weekday: "شنبه", depart_time: "07:30", origin: "خانه", destination: "دانشگاه", ready: true },
+          { id: nextId(store.plans || []) + 1, profile_id: me.id, weekday: "دوشنبه", depart_time: "07:30", origin: "خانه", destination: "دانشگاه", ready: false },
+          { id: nextId(store.plans || []) + 2, profile_id: me.id, weekday: "چهارشنبه", depart_time: "07:30", origin: "خانه", destination: "دانشگاه", ready: true },
         ];
   if (myPlans.length === 0) {
+    store.plans = store.plans || [];
     store.plans.push(...plans);
     saveStore();
   }
-  const myTrips = store.trips.filter((t) => t.profile_id === me.id);
-  const groups = store.groups.map((g) => {
-    const members = store.members.filter((m) => m.group_id === g.id);
+  const myTrips = (store.trips || []).filter((t) => t.profile_id === me.id);
+  const groups = (store.groups || []).map((g) => {
+    const members = (store.members || []).filter((m) => m.group_id === g.id);
     const joined = members.some((m) => m.profile_id === me.id);
-    const pending = store.joinRequests.some(
+    const pending = (store.joinRequests || []).some(
       (r) => r.group_id === g.id && r.profile_id === me.id && r.status === "PENDING",
     );
     return { ...g, members: members.length, joined, pending };
   });
-  const members = store.members.map((m) => ({ group_id: m.group_id, full_name: m.full_name }));
-  const paid = store.payments
+  const members = (store.members || []).map((m) => ({ group_id: m.group_id, full_name: m.full_name }));
+  const paid = (store.payments || [])
     .filter((p) => p.profile_id === me.id && p.status === "PAID")
     .map((p) => ({ group_id: p.group_id, amount: p.amount }));
-  const txs = store.txs
+  const txs = (store.txs || [])
     .filter((t) => t.profile_id === me.id)
     .slice()
     .sort((a, b) => b.id - a.id)
@@ -175,18 +199,18 @@ function buildHome() {
     },
     wallet: { balance: me.balance, currency: "IRR" },
     txs,
-    plans: store.plans.filter((p) => p.profile_id === me.id),
+    plans: (store.plans || []).filter((p) => p.profile_id === me.id),
     groups,
     members,
     myTrips,
     paid,
-    notifications: store.notifications.filter((n) => n.profile_id === me.id).slice(-5),
+    notifications: (store.notifications || []).filter((n) => n.profile_id === me.id).slice(-5),
   };
 }
 
 function buildAdmin() {
   return {
-    users: store.users.map((u) => ({
+    users: (store.users || []).map((u) => ({
       id: u.id,
       full_name: u.full_name,
       email: u.email,
@@ -196,12 +220,12 @@ function buildAdmin() {
       credit_score: u.credit_score,
       balance: u.balance,
     })),
-    trips: store.trips
+    trips: (store.trips || [])
       .map((t) => {
-        const owner = store.users.find((u) => u.id === t.profile_id);
+        const owner = (store.users || []).find((u) => u.id === t.profile_id);
         return {
           id: t.id,
-          full_name: owner ? owner.full_name : "—",
+          full_name: owner ? owner.full_name : "-",
           origin: t.origin,
           destination: t.destination,
           departure_at: t.departure_at,
@@ -210,16 +234,16 @@ function buildAdmin() {
       })
       .slice()
       .sort((a, b) => b.id - a.id),
-    groups: store.groups.map((g) => ({
+    groups: (store.groups || []).map((g) => ({
       id: g.id,
       title: g.title,
       status: g.status,
       origin_area: g.origin_area,
       destination_area: g.destination_area,
       capacity: g.capacity,
-      members: store.members.filter((m) => m.group_id === g.id).length,
+      members: (store.members || []).filter((m) => m.group_id === g.id).length,
     })),
-    requests: store.joinRequests
+    requests: (store.joinRequests || [])
       .slice()
       .sort((a, b) => b.id - a.id)
       .map((r) => ({
@@ -230,7 +254,7 @@ function buildAdmin() {
         group_id: r.group_id,
         profile_id: r.profile_id,
       })),
-    reports: store.reports.slice().sort((a, b) => b.id - a.id),
+    reports: (store.reports || []).slice().sort((a, b) => b.id - a.id),
   };
 }
 
@@ -279,7 +303,7 @@ function switchUser(userId) {
   localStorage.setItem("snappion_demo_user", String(user.id));
   view = "home";
   refresh();
-  toast = `حالت دمو: ${user.full_name}`;
+  toast = "ورود به حساب " + user.full_name;
   render();
   const text = toast;
   setTimeout(() => {
@@ -288,17 +312,6 @@ function switchUser(userId) {
       render();
     }
   }, 2000);
-}
-
-function resetDemo() {
-  localStorage.removeItem(STORAGE_KEY);
-  store = seedStore();
-  currentUserId = 1;
-  localStorage.setItem("snappion_demo_user", "1");
-  view = "home";
-  refresh();
-  toast = "داده بازنشانی شد.";
-  render();
 }
 
 function homeView() {
@@ -525,7 +538,7 @@ function adminView() {
           ${admin.reports
             .map(
               (report) => `<div class="row" style="padding:8px 0;border-top:1px solid var(--line)">
-            <div>${escapeHtml(report.reason)}<div class="muted">${escapeHtml(report.reporter)} ← ${escapeHtml(report.reported || "—")} · ${escapeHtml(report.status)}</div></div>
+            <div>${escapeHtml(report.reason)}<div class="muted">${escapeHtml(report.reporter)} ← ${escapeHtml(report.reported || "-")} · ${escapeHtml(report.status)}</div></div>
             ${report.status === "RESOLVED" ? "" : `<button class="mini" data-report="${report.id}">رسیدگی</button>`}
           </div>`,
             )
@@ -571,6 +584,8 @@ function shell() {
         `<option value="${u.id}" ${u.id === currentUserId ? "selected" : ""}>${escapeHtml(u.full_name)} · ${escapeHtml(u.role)}</option>`,
     )
     .join("");
+  const roleLabel =
+    home.me.role === "SUPER_ADMIN" ? "مدیر ارشد" : home.me.role === "ADMIN" ? "مدیر" : "مسافر";
   return `
     <div class="shell">
       <aside class="side">
@@ -591,7 +606,7 @@ function shell() {
             <p class="kicker">فضای ${staff && view === "admin" ? "مدیر" : "مسافر"}</p>
             <h1>سلام ${escapeHtml(home.me.fullName.split(" ")[0])}</h1>
           </div>
-          <span class="pill">${escapeHtml(home.me.role === "SUPER_ADMIN" ? "مدیر ارشد" : home.me.role === "ADMIN" ? "مدیر" : "مسافر")}</span>
+          <span class="pill">${escapeHtml(roleLabel)}</span>
         </header>
         ${home.me.status === "SUSPENDED" ? `<p class="banner">حساب شما مسدود است. ثبت سفر و پیوستن تا رفع محدودیت ممکن نیست.</p>` : ""}
         ${page}
@@ -658,7 +673,7 @@ function bind() {
         id: nextId(store.notifications),
         profile_id: me.id,
         title: "سفر ثبت شد",
-        body: `${origin} ← ${destination}`,
+        body: origin + " ← " + destination,
       });
       saveStore();
     }, "سفر ثبت شد.");
@@ -789,7 +804,7 @@ function bind() {
       store.reports.unshift({
         id: nextId(store.reports),
         reporter: meUser().full_name,
-        reported: value("reportedName").trim() || "—",
+        reported: value("reportedName").trim() || "-",
         reason,
         details: value("details").trim(),
         status: "OPEN",
@@ -870,5 +885,20 @@ function bind() {
   });
 }
 
-refresh();
-render();
+try {
+  refresh();
+  render();
+} catch (error) {
+  console.error(error);
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem("snappion_demo_user");
+  } catch (_) {}
+  store = seedStore();
+  currentUserId = 1;
+  view = "home";
+  home = null;
+  admin = null;
+  refresh();
+  render();
+}
